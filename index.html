@@ -67,6 +67,32 @@
       padding-bottom: 24px;
     }
 
+    /* Banner de Modo Demostración (Solo Lectura) */
+    .demo-banner {
+      background: linear-gradient(90deg, #1b1812, #2d2619);
+      color: #f5f0e4;
+      text-align: center;
+      padding: 8px 12px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      border-bottom: 1.5px solid var(--gold);
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 90;
+    }
+    .demo-banner span {
+      background: var(--gold);
+      color: #14120e;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      margin-right: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
     /* Top profile / brand banner */
     .hero-banner {
       position: relative;
@@ -167,6 +193,11 @@
       transition: transform 0.1s ease, opacity var(--transition);
     }
     .btn:active { transform: scale(0.98); }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
     .btn-gold {
       background: linear-gradient(135deg, var(--gold-light), var(--gold));
       color: #18140d;
@@ -274,6 +305,7 @@
       z-index: 200; background: #1c1914; color: #f5f0e4;
       border: 1px solid var(--gold); padding: 10px 18px; border-radius: 999px;
       font-size: 0.85rem; box-shadow: var(--shadow); display: none;
+      text-align: center; max-width: 90%;
     }
     .toast.show { display: block; }
     .hidden { display: none !important; }
@@ -293,6 +325,11 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- Banner de Modo Demostración -->
+    <div id="demoBanner" class="demo-banner">
+      <span>Modo Demo</span> Vista de solo lectura. No es posible registrar, editar ni eliminar datos.
+    </div>
+
     <!-- Banner / Header -->
     <header class="hero-banner">
       <img src="img/fotoFondo.jpeg" alt="" class="bg-img" onerror="this.style.display='none'" />
@@ -612,6 +649,7 @@
               <select id="cauTipo" required>
                 <option value="Colaborador">Colaborador</option>
                 <option value="Administrador">Administrador</option>
+                <option value="Invitado">Invitado (Solo lectura / Demo)</option>
               </select>
             </div>
             <div class="field">
@@ -631,7 +669,7 @@
     // =========================================================================
     // CONFIGURACIÓN: Pega aquí la URL de implementación de tu Google Apps Script
     // =========================================================================
-    const API_URL = 'https://script.google.com/macros/s/AKfycbypSgYccIgU4lpZya2NALgIE36-wrziFsFRQToOU3ikbDVARYBeJJY-beLkwgMlf6ulPg/exec';
+    const API_URL = 'https://script.google.com/macros/s/AKfycbymPURirB4ZgtmvmKgIs1LQaVTEKv-IMuLVQu2hjhn_QZHQN5Lqdrj5IaDMU3c6p0ZKlA/exec';
 
     let state = {
       user: null,
@@ -676,6 +714,28 @@
       return res.json();
     }
 
+    // Helpers de rol
+    function isAdmin() {
+      return state.user && String(state.user.tipo).trim().toLowerCase() === 'administrador';
+    }
+    function isInvitado() {
+      return state.user && String(state.user.tipo).trim().toLowerCase() === 'invitado';
+    }
+
+    function aplicarModoInvitado() {
+      const invitado = isInvitado();
+      const banner = document.getElementById('demoBanner');
+      if (banner) banner.style.display = invitado ? 'block' : 'none';
+
+      const btnSaveConsumo = document.getElementById('btnSaveConsumo');
+      const btnSavePago = document.getElementById('btnSavePago');
+      [btnSaveConsumo, btnSavePago].forEach(btn => {
+        if (!btn) return;
+        btn.disabled = invitado;
+        btn.title = invitado ? 'Deshabilitado en Modo Demostración (Solo lectura)' : '';
+      });
+    }
+
     // Login
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -704,24 +764,22 @@
 
     document.getElementById('logoutBtn').addEventListener('click', () => {
       state = { user: null, auth: null, data: null };
+      document.getElementById('demoBanner').style.display = 'none';
       document.getElementById('loginView').classList.remove('hidden');
       document.getElementById('appView').classList.add('hidden');
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('userDisplayName').textContent = 'Bienvenido';
       document.getElementById('userRoleBadge').textContent = 'Inicia sesión';
       document.getElementById('loginPin').value = '';
+      aplicarModoInvitado();
     });
-
-    function isAdmin() {
-      return state.user && String(state.user.tipo).toLowerCase() === 'administrador';
-    }
 
     function renderLoggedIn() {
       document.getElementById('loginView').classList.add('hidden');
       document.getElementById('appView').classList.remove('hidden');
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('userDisplayName').textContent = state.user.alias || state.user.nombre;
-      document.getElementById('userRoleBadge').textContent = state.user.tipo;
+      document.getElementById('userRoleBadge').textContent = isInvitado() ? 'Demo · Solo lectura' : state.user.tipo;
 
       document.querySelectorAll('.admin-only').forEach(el => {
         el.classList.toggle('hidden', !isAdmin());
@@ -729,6 +787,7 @@
 
       document.getElementById('consFecha').value = todayISO();
       document.getElementById('pagoFecha').value = todayISO();
+      aplicarModoInvitado();
       renderDashboard();
     }
 
@@ -887,11 +946,16 @@
       document.getElementById('pagoFecha').value = todayISO();
       document.getElementById('pagoComentario').value = '';
       openModal('modalNuevoPago');
+      aplicarModoInvitado();
     }
 
     // Submit Consumo
     document.getElementById('consumoForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (isInvitado()) {
+        showToast('Modo Demo: El registro de consumos está deshabilitado.');
+        return;
+      }
       const btn = document.getElementById('btnSaveConsumo');
       btn.disabled = true; btn.textContent = 'Guardando...';
       try {
@@ -924,6 +988,10 @@
     // Submit Pago
     document.getElementById('pagoForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (isInvitado()) {
+        showToast('Modo Demo: El registro de pagos está deshabilitado.');
+        return;
+      }
       const btn = document.getElementById('btnSavePago');
       btn.disabled = true; btn.textContent = 'Registrando...';
       try {
@@ -952,6 +1020,10 @@
 
     // Delete Pago (Admin)
     async function deletePago(idPago) {
+      if (!isAdmin()) {
+        showToast('Solo los Administradores pueden eliminar pagos.');
+        return;
+      }
       if (!confirm(`¿Eliminar el pago ${idPago}?`)) return;
       try {
         const resp = await apiPost({ action: 'deletePago', auth: state.auth, idPago });
@@ -966,6 +1038,7 @@
 
     // Open Edit Consumo (Admin)
     function openEditConsumo(id) {
+      if (!isAdmin()) return;
       const c = state.data.consumos.find(x => x.id === id);
       if (!c) return;
       document.getElementById('editConsId').value = c.id;
@@ -980,6 +1053,10 @@
 
     document.getElementById('editConsumoForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!isAdmin()) {
+        showToast('Solo los Administradores pueden editar consumos.');
+        return;
+      }
       try {
         const resp = await apiPost({
           action: 'updateConsumo',
@@ -1006,6 +1083,10 @@
     // Add Cliente (Admin)
     document.getElementById('clienteForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!isAdmin()) {
+        showToast('Solo los Administradores pueden registrar clientes.');
+        return;
+      }
       try {
         const resp = await apiPost({
           action: 'addCliente',
@@ -1030,6 +1111,10 @@
     // Add Correo Autorizado (Admin)
     document.getElementById('correoForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!isAdmin()) {
+        showToast('Solo los Administradores pueden autorizar correos.');
+        return;
+      }
       try {
         const resp = await apiPost({
           action: 'addCorreoAutorizado',
